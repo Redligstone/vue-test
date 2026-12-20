@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId, useTemplateRef, watch } from 'vue'
 import type { HTMLAttributes } from 'vue'
 import { normalizeOptions, type Options, type SelectValue } from './options'
 
@@ -16,6 +16,8 @@ const props = withDefaults(defineProps<{
   valueKey?: string
   placeholder?: string
   disabled?: boolean
+  nativeOnTouch?: boolean
+  name?: string
 }>(), {
   placeholder: 'Выберите значение',
 })
@@ -30,6 +32,21 @@ const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 const list = useTemplateRef<HTMLUListElement>('list')
 const activeIndex = ref(CLOSED)
 const open = computed(() => activeIndex.value !== CLOSED)
+const coarsePointer = ref(false)
+const native = computed(() => props.nativeOnTouch && coarsePointer.value)
+
+onMounted(() => {
+  const pointer = window.matchMedia?.('(pointer: coarse)')
+  if (!pointer) return
+
+  function updatePointer() {
+    coarsePointer.value = pointer.matches
+  }
+
+  updatePointer()
+  pointer.addEventListener('change', updatePointer)
+  onUnmounted(() => pointer.removeEventListener('change', updatePointer))
+})
 
 function close() {
   activeIndex.value = CLOSED
@@ -61,6 +78,12 @@ function choose(index: number) {
 
   model.value = item.value
   close()
+}
+
+function onNativeChange(event: Event) {
+  const { value } = event.target as HTMLSelectElement
+  // В value хранится индекс, чтобы различать 1 и '1'.
+  if (value !== '') choose(Number(value))
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -98,7 +121,7 @@ function onKeydown(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-watch([items, disabled, model], close)
+watch([items, disabled, model, native], close)
 watch(activeIndex, index => {
   list.value?.children[index]?.scrollIntoView?.({ block: 'nearest' })
 }, { flush: 'post' })
@@ -106,9 +129,12 @@ watch(activeIndex, index => {
 
 <template>
   <div class="select" :class="props.class" :style="props.style">
+    <!-- В нативном режиме фокус и касания получает прозрачный select поверх кнопки. -->
     <button
       ref="trigger"
-      v-bind="$attrs"
+      v-bind="native ? {} : $attrs"
+      :inert="native"
+      :aria-hidden="native || undefined"
       type="button"
       class="trigger"
       role="combobox"
@@ -131,8 +157,44 @@ watch(activeIndex, index => {
       </svg>
     </button>
 
+    <select
+      v-if="native"
+      v-bind="$attrs"
+      class="native"
+      :disabled="disabled"
+      @change="onNativeChange"
+    >
+      <option value="" disabled :selected="!selected">{{ placeholder }}</option>
+      <option
+        v-for="(item, index) in items"
+        :key="index"
+        :value="index"
+        :selected="item === selected"
+        :disabled="item.disabled"
+      >
+        {{ item.label }}
+      </option>
+    </select>
+
+    <!-- Скрытое поле передаёт форме исходное значение. -->
+    <input
+      v-if="name && selected"
+      type="hidden"
+      :name="name"
+      :value="selected.value"
+      :disabled="disabled"
+    />
+
     <!-- Оставляем фокус на кнопке, иначе blur закроет список до click. -->
-    <ul v-if="open" :id="listId" ref="list" class="list" role="listbox" @mousedown.prevent>
+    <ul
+      v-if="open"
+      :id="listId"
+      ref="list"
+      class="list"
+      role="listbox"
+      :aria-label="placeholder"
+      @mousedown.prevent
+    >
       <li
         v-for="(item, index) in items"
         :id="`${listId}-${index}`"
@@ -187,14 +249,24 @@ li {
   text-align: left;
 }
 
-.trigger:hover:enabled {
+.trigger:hover:enabled:not(:focus) {
   border-color: #8da1c4;
 }
 
 .trigger:focus,
+.select:has(.native:focus) .trigger,
 .trigger[aria-expanded="true"] {
   outline: 3px solid #365de626;
   border-color: var(--accent);
+}
+
+.native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
 }
 
 .trigger:disabled,

@@ -8,6 +8,15 @@ const cities = ['Токио', 'Сеул', 'Париж']
 
 <template>
   <h1>Vue Select</h1>
-  <label for="city">Город назначения</label>
-  <CustomSelect id="city" v-model="city" :options="cities" placeholder="Выберите город" />
+  <form>
+    <label for="city">Город назначения</label>
+    <CustomSelect
+      id="city"
+      v-model="city"
+      name="city"
+      :options="cities"
+      placeholder="Выберите город"
+      native-on-touch
+    />
+  </form>
 </template>
